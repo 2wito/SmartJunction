@@ -11,9 +11,10 @@ from smart_junctions.alerts.application.service import AlertService
 from smart_junctions.intersections.adapters import sqlite as intersections_sqlite
 from smart_junctions.intersections.adapters.seed import seed_if_empty
 from smart_junctions.intersections.application.service import IntersectionService
+from smart_junctions.intersections.domain.intersection import TrafficLevel
 from smart_junctions.shared.database import connect, transaction
 from smart_junctions.shared.event_bus import EventBus
-from smart_junctions.shared.events import TrafficBecameHigh
+from smart_junctions.shared.events import TrafficBecameHigh, TrafficLeftHigh
 
 
 def utc_now() -> datetime:
@@ -36,9 +37,15 @@ class Container:
         with closing(connect(self._db_path)) as connection, transaction(connection):
             intersections_sqlite.create_schema(connection)
             alerts_sqlite.create_schema(connection)
-            seed_if_empty(
-                intersections_sqlite.SqliteIntersectionRepository(connection),
-                at=utc_now(),
+            repository = intersections_sqlite.SqliteIntersectionRepository(connection)
+            seed_if_empty(repository, at=utc_now())
+            alerts_sqlite.upgrade_schema(
+                connection,
+                high_intersection_ids=[
+                    intersection.id
+                    for intersection in repository.list_all()
+                    if intersection.traffic_level is TrafficLevel.HIGH
+                ],
             )
 
     def intersection_service(self) -> Iterator[IntersectionService]:
@@ -48,6 +55,7 @@ class Container:
             alerts = _alert_service(connection)
             bus = EventBus()
             bus.subscribe(TrafficBecameHigh, alerts.on_traffic_became_high)
+            bus.subscribe(TrafficLeftHigh, alerts.on_traffic_left_high)
             yield IntersectionService(
                 repository=intersections_sqlite.SqliteIntersectionRepository(connection),
                 transaction=lambda: transaction(connection),

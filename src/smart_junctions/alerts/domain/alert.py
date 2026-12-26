@@ -15,6 +15,7 @@ class Alert:
     status: AlertStatus
     created_at: datetime
     acknowledged_at: datetime | None
+    traffic_high: bool  # Whether the traffic that opened the alert is still HIGH.
 
     def acknowledge(self, at: datetime) -> None:
         """Mark as acknowledged. Repeating it keeps the first time."""

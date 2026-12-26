@@ -1,6 +1,6 @@
 from smart_junctions.alerts.application.ports import AlertRepository
-from smart_junctions.alerts.domain.alert import Alert
-from smart_junctions.shared.events import TrafficBecameHigh
+from smart_junctions.alerts.domain.alert import Alert, AlertStatus
+from smart_junctions.shared.events import TrafficBecameHigh, TrafficLeftHigh
 from smart_junctions.shared.ports import Clock, TransactionFactory
 
 
@@ -34,9 +34,20 @@ class AlertService:
         return alert
 
     def on_traffic_became_high(self, event: TrafficBecameHigh) -> None:
-        """Open an alert unless the intersection already has an active one.
+        """Open an alert, or reuse the one still waiting for acknowledgement.
 
         Runs inside the publisher's transaction.
         """
-        if not self._repository.has_active(event.intersection_id):
+        alert = self._repository.latest_for(event.intersection_id)
+        if alert is None or alert.status is AlertStatus.ACKNOWLEDGED:
             self._repository.add_active(event.intersection_id, event.occurred_at)
+        else:
+            alert.traffic_high = True
+            self._repository.update(alert)
+
+    def on_traffic_left_high(self, event: TrafficLeftHigh) -> None:
+        """Record that traffic dropped. Runs inside the publisher's transaction."""
+        alert = self._repository.latest_for(event.intersection_id)
+        if alert is not None:
+            alert.traffic_high = False
+            self._repository.update(alert)

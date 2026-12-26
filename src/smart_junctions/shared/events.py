@@ -8,3 +8,11 @@ class TrafficBecameHigh:
 
     intersection_id: int
     occurred_at: datetime
+
+
+@dataclass(frozen=True)
+class TrafficLeftHigh:
+    """An intersection's traffic level moved from HIGH to LOW or MED."""
+
+    intersection_id: int
+    occurred_at: datetime

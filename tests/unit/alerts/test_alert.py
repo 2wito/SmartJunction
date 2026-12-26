@@ -14,6 +14,7 @@ def make_alert() -> Alert:
         status=AlertStatus.ACTIVE,
         created_at=CREATED,
         acknowledged_at=None,
+        traffic_high=True,
     )
 
 

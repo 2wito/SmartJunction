@@ -134,6 +134,7 @@ h2:focus { outline: none; }
   background: var(--surface);
 }
 .alert + .alert { margin-top: 0.6rem; }
+.alert.acknowledged { border-color: var(--muted); }
 .alert-title { font-weight: 700; }
 .alert-time { color: var(--muted); }
 .alert-actions { display: flex; gap: 0.5rem; margin-top: 0.6rem; }

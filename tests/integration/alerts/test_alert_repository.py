@@ -27,10 +27,11 @@ def test_added_alert_is_active_and_can_be_read_back(repository):
         status=AlertStatus.ACTIVE,
         created_at=NOW,
         acknowledged_at=None,
+        traffic_high=True,
     )
     assert repository.list_active() == [alert]
-    assert repository.has_active(1)
-    assert not repository.has_active(2)
+    assert repository.latest_for(1) == alert
+    assert repository.latest_for(2) is None
 
 
 def test_active_alerts_are_listed_newest_first(repository):

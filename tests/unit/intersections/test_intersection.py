@@ -8,7 +8,7 @@ from smart_junctions.intersections.domain.intersection import (
     IntersectionStatus,
     TrafficLevel,
 )
-from smart_junctions.shared.events import TrafficBecameHigh
+from smart_junctions.shared.events import TrafficBecameHigh, TrafficLeftHigh
 
 CREATED = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 LATER = CREATED + timedelta(minutes=5)
@@ -46,18 +46,29 @@ def test_repeated_high_returns_no_event_but_refreshes_updated_at():
 
 
 @pytest.mark.parametrize("level", [TrafficLevel.LOW, TrafficLevel.MED])
-def test_leaving_high_updates_level_without_event(level):
+def test_leaving_high_returns_event(level):
     intersection = make_intersection(traffic_level=TrafficLevel.HIGH)
 
-    assert intersection.report_traffic(level, at=LATER) is None
+    event = intersection.report_traffic(level, at=LATER)
+
+    assert event == TrafficLeftHigh(intersection_id=1, occurred_at=LATER)
     assert intersection.traffic_level is level
+
+
+def test_moving_between_low_and_med_returns_no_event():
+    intersection = make_intersection()
+
+    assert intersection.report_traffic(TrafficLevel.MED, at=LATER) is None
+    assert intersection.report_traffic(TrafficLevel.LOW, at=LATER) is None
 
 
 def test_returning_to_high_after_a_drop_returns_event_again():
     intersection = make_intersection(traffic_level=TrafficLevel.HIGH)
     intersection.report_traffic(TrafficLevel.MED, at=CREATED)
 
-    assert intersection.report_traffic(TrafficLevel.HIGH, at=LATER) is not None
+    assert intersection.report_traffic(TrafficLevel.HIGH, at=LATER) == TrafficBecameHigh(
+        intersection_id=1, occurred_at=LATER
+    )
 
 
 def test_offline_intersection_rejects_traffic_and_stays_unchanged():

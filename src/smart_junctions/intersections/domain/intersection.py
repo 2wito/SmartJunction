@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
-from smart_junctions.shared.events import TrafficBecameHigh
+from smart_junctions.shared.events import TrafficBecameHigh, TrafficLeftHigh
 
 
 class IntersectionStatus(StrEnum):
@@ -37,17 +37,18 @@ class Intersection:
 
     def report_traffic(
         self, level: TrafficLevel, at: datetime
-    ) -> TrafficBecameHigh | None:
-        """Record a traffic level and return an event only on a move to HIGH."""
+    ) -> TrafficBecameHigh | TrafficLeftHigh | None:
+        """Record a traffic level. Return an event only on a move to or from HIGH."""
         if self.status is IntersectionStatus.OFFLINE:
             raise IntersectionOfflineError(self.id)
 
-        became_high = (
-            level is TrafficLevel.HIGH and self.traffic_level is not TrafficLevel.HIGH
-        )
+        was_high = self.traffic_level is TrafficLevel.HIGH
+        is_high = level is TrafficLevel.HIGH
         self.traffic_level = level
         self.updated_at = at
 
-        if became_high:
+        if is_high and not was_high:
             return TrafficBecameHigh(intersection_id=self.id, occurred_at=at)
+        if was_high and not is_high:
+            return TrafficLeftHigh(intersection_id=self.id, occurred_at=at)
         return None

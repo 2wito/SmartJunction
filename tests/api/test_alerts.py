@@ -48,7 +48,7 @@ def test_active_alerts_are_newest_first(client):
     assert [alert["intersection_id"] for alert in active(client)] == [1, 2]
 
 
-def test_acknowledge_removes_only_that_alert_from_the_active_list(client):
+def test_acknowledged_alert_stays_listed_last_while_traffic_is_high(client):
     report(client, "HIGH", intersection_id=1)
     report(client, "HIGH", intersection_id=2)
     newest, oldest = active(client)
@@ -58,7 +58,39 @@ def test_acknowledge_removes_only_that_alert_from_the_active_list(client):
     assert response.status_code == 200
     assert response.json()["status"] == "ACKNOWLEDGED"
     assert response.json()["acknowledged_at"] is not None
-    assert active(client) == [oldest]
+    assert active(client) == [oldest, response.json()]
+
+
+@pytest.mark.parametrize("level", ["LOW", "MED"])
+def test_acknowledged_alert_leaves_the_list_when_traffic_drops(client, level):
+    report(client, "HIGH")
+    client.post(f"/alerts/{active(client)[0]['id']}/acknowledge")
+
+    report(client, level)
+
+    assert active(client) == []
+
+
+def test_acknowledging_after_traffic_dropped_removes_the_alert(client):
+    report(client, "HIGH")
+    report(client, "LOW")
+    [alert] = active(client)
+
+    client.post(f"/alerts/{alert['id']}/acknowledge")
+
+    assert active(client) == []
+
+
+def test_unacknowledged_alert_reused_by_a_second_rise_stays_after_acknowledgement(
+    client,
+):
+    for level in ("HIGH", "LOW", "HIGH"):
+        report(client, level)
+    [alert] = active(client)
+
+    client.post(f"/alerts/{alert['id']}/acknowledge")
+
+    assert [item["id"] for item in active(client)] == [alert["id"]]
 
 
 def test_acknowledging_twice_returns_the_same_result(client):
@@ -98,7 +130,7 @@ def test_new_alert_after_acknowledgement_needs_a_new_rise(client):
     client.post(f"/alerts/{first_id}/acknowledge")
 
     report(client, "HIGH")
-    assert active(client) == []
+    assert [alert["id"] for alert in active(client)] == [first_id]
 
     report(client, "LOW")
     report(client, "HIGH")
@@ -112,7 +144,8 @@ def test_alert_of_an_offline_intersection_can_be_acknowledged(client):
     [alert] = active(client)
 
     assert client.post(f"/alerts/{alert['id']}/acknowledge").status_code == 200
-    assert active(client) == []
+    # The last known traffic is still HIGH.
+    assert [item["status"] for item in active(client)] == ["ACKNOWLEDGED"]
 
 
 def test_unknown_alert_returns_404(client):
@@ -130,4 +163,4 @@ def test_acknowledgement_survives_an_application_restart(db_path):
         client.post(f"/alerts/{active(client)[0]['id']}/acknowledge")
 
     with TestClient(create_app(db_path)) as client:
-        assert active(client) == []
+        assert [alert["status"] for alert in active(client)] == ["ACKNOWLEDGED"]

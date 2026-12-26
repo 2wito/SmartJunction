@@ -79,7 +79,7 @@ def test_after_acknowledgement_only_a_new_rise_creates_an_alert(container, db_pa
     )
 
     report(container, HIGH)
-    assert active_alerts(db_path) == []
+    assert execute(db_path, "SELECT count(*) FROM alerts")[0][0] == 1
 
     report(container, MED)
     report(container, HIGH)
@@ -127,3 +127,20 @@ def test_database_from_before_alerts_existed_is_upgraded(container, db_path):
 
     assert intersection.traffic_level is HIGH
     assert len(active_alerts(db_path)) == 1
+
+
+def test_upgrade_marks_only_the_latest_alert_of_high_intersections(container, db_path):
+    acknowledge = "UPDATE alerts SET status = 'ACKNOWLEDGED', acknowledged_at = created_at"
+    for level in (HIGH, LOW):
+        report(container, level)
+        execute(db_path, acknowledge)
+    report(container, HIGH)
+    report(container, HIGH, intersection_id=2)
+    report(container, LOW, intersection_id=2)
+    execute(db_path, acknowledge)
+    execute(db_path, "ALTER TABLE alerts DROP COLUMN traffic_high")
+
+    container.initialize_database()
+    container.initialize_database()
+
+    assert [alert.id for alert in active_alerts(db_path)] == [2]

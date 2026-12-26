@@ -153,9 +153,10 @@ function updateJunction(element, junction) {
 
 function createAlert(alert, isToast) {
   const element = fromTemplate("alert-template");
-  element.querySelector(".acknowledge").addEventListener("click", async () => {
+  const acknowledge = element.querySelector(".acknowledge");
+  acknowledge.addEventListener("click", async () => {
     await act(`/alerts/${alert.id}/acknowledge`, "POST");
-    if (!element.isConnected) byId("alerts-title").focus();
+    if (!acknowledge.checkVisibility()) byId("alerts-title").focus();
   });
   const close = element.querySelector(".close");
   if (isToast) close.addEventListener("click", () => element.remove());
@@ -166,14 +167,20 @@ function createAlert(alert, isToast) {
 function updateAlert(element, alert, names) {
   const name = names.get(alert.intersection_id) ?? `צומת ${alert.intersection_id}`;
   setText(element.querySelector(".alert-title"), `עומס גבוה: ${name}`);
-  setText(element.querySelector(".alert-time"), dateTime.format(new Date(alert.created_at)));
+  const acknowledged = alert.status === "ACKNOWLEDGED";
+  const when = dateTime.format(new Date(acknowledged ? alert.acknowledged_at : alert.created_at));
+  element.classList.toggle("acknowledged", acknowledged);
+  setText(element.querySelector(".alert-time"),
+    acknowledged ? `אושרה: ${when}. העומס עדיין גבוה.` : when);
+  element.querySelector(".alert-actions").hidden = acknowledged;
 }
 
 function renderToasts(alerts, names) {
   const toasts = byId("toasts");
   const open = new Set([...toasts.children].map((element) => element.dataset.key));
   const visible = alerts.filter(
-    (alert) => open.has(alertKey(alert)) || !shownAlerts.keys.has(alertKey(alert)));
+    (alert) => alert.status === "ACTIVE" &&
+      (open.has(alertKey(alert)) || !shownAlerts.keys.has(alertKey(alert))));
   syncList(toasts, visible, alertKey, (alert) => createAlert(alert, true),
     (element, alert) => updateAlert(element, alert, names));
   shownAlerts.keys = new Set(alerts.map(alertKey));
@@ -189,7 +196,8 @@ function render(junctions, alerts) {
   byId("no-alerts").hidden = alerts.length > 0;
   setText(byId("alerts-title"),
     alerts.length ? `התראות פעילות (${alerts.length})` : "התראות פעילות");
-  document.title = alerts.length ? `(${alerts.length}) צמתים חכמים` : "צמתים חכמים";
+  const waiting = alerts.filter((alert) => alert.status === "ACTIVE").length;
+  document.title = waiting ? `(${waiting}) צמתים חכמים` : "צמתים חכמים";
   renderToasts(alerts, names);
 }
 
