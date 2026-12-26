@@ -1,6 +1,6 @@
 "use strict";
 
-const REFRESH_MS = 3000;
+const BACKUP_REFRESH_MS = 30000;
 const TIMEOUT_MS = 8000;
 const CARS_IN_ROAD = 10;
 const LEVELS = {
@@ -15,7 +15,9 @@ const dateTime = new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyl
 
 let connected = true;
 let lastUpdate = null;
-let latestRefresh = 0;
+let previousLevels = new Map();
+let loading = null;
+let loadAgain = false;
 
 async function api(path, method = "GET", body) {
   const response = await fetch(path, {
@@ -31,27 +33,46 @@ async function api(path, method = "GET", body) {
   return response.json();
 }
 
-async function refresh() {
-  // A slow, older response must not overwrite a newer one.
-  const current = ++latestRefresh;
+async function load() {
   try {
     const [junctions, alerts] = await Promise.all([api("/intersections"), api("/alerts/active")]);
-    if (current !== latestRefresh) return;
     connected = true;
     lastUpdate = new Date();
     render(junctions, alerts);
   } catch (error) {
-    if (current !== latestRefresh) return;
     console.error(error);
     connected = false;
   }
   renderConnection();
 }
 
-async function poll() {
-  await refresh();
-  setTimeout(poll, REFRESH_MS);
+// One load runs at a time. A request during a load causes one more load after
+// it, so the last change is always shown.
+function refresh() {
+  loadAgain = true;
+  loading ??= (async () => {
+    while (loadAgain) {
+      loadAgain = false;
+      await load();
+    }
+    loading = null;
+  })();
+  return loading;
 }
+
+// The server announces changes; the data itself comes from the regular API.
+let events;
+function listen() {
+  events = new EventSource("/events");
+  events.addEventListener("message", refresh);
+  events.addEventListener("error", refresh);
+}
+
+// A safety net in case the change stream stops working.
+setInterval(() => {
+  if (events.readyState === EventSource.CLOSED) listen();
+  refresh();
+}, BACKUP_REFRESH_MS);
 
 async function act(path, method, body) {
   const message = byId("action-error");
@@ -69,7 +90,7 @@ async function act(path, method, body) {
   await refresh();
 }
 
-// Each tab shows an alert once, also after a reload. The creation time is part
+// Each tab shows an alert once for every rise to HIGH, also after a reload. The creation time is part
 // of the key because ids start over when the database is recreated.
 const shownAlerts = {
   keys: new Set(),
@@ -151,7 +172,7 @@ function updateJunction(element, junction) {
   toggle.setAttribute("aria-label", `${toggle.textContent}, ${junction.name}`);
 }
 
-function createAlert(alert, isToast) {
+function createAlert(alert, isBanner) {
   const element = fromTemplate("alert-template");
   const acknowledge = element.querySelector(".acknowledge");
   acknowledge.addEventListener("click", async () => {
@@ -159,7 +180,7 @@ function createAlert(alert, isToast) {
     if (!acknowledge.checkVisibility()) byId("alerts-title").focus();
   });
   const close = element.querySelector(".close");
-  if (isToast) close.addEventListener("click", () => element.remove());
+  if (isBanner) close.addEventListener("click", () => element.remove());
   else close.remove();
   return element;
 }
@@ -175,13 +196,22 @@ function updateAlert(element, alert, names) {
   element.querySelector(".alert-actions").hidden = acknowledged;
 }
 
-function renderToasts(alerts, names) {
-  const toasts = byId("toasts");
-  const open = new Set([...toasts.children].map((element) => element.dataset.key));
+function renderBanners(junctions, alerts, names) {
+  // An alert that still waits is reused when traffic drops and rises again.
+  const roseAgain = new Set(junctions
+    .filter(({ id, traffic_level }) =>
+      traffic_level === "HIGH" && previousLevels.has(id) && previousLevels.get(id) !== "HIGH")
+    .map(({ id }) => id));
+  alerts.filter((alert) => roseAgain.has(alert.intersection_id))
+    .forEach((alert) => shownAlerts.keys.delete(alertKey(alert)));
+  previousLevels = new Map(junctions.map(({ id, traffic_level }) => [id, traffic_level]));
+
+  const banners = byId("banners");
+  const open = new Set([...banners.children].map((element) => element.dataset.key));
   const visible = alerts.filter(
     (alert) => alert.status === "ACTIVE" &&
       (open.has(alertKey(alert)) || !shownAlerts.keys.has(alertKey(alert))));
-  syncList(toasts, visible, alertKey, (alert) => createAlert(alert, true),
+  syncList(banners, visible, alertKey, (alert) => createAlert(alert, true),
     (element, alert) => updateAlert(element, alert, names));
   shownAlerts.keys = new Set(alerts.map(alertKey));
   shownAlerts.save();
@@ -198,19 +228,27 @@ function render(junctions, alerts) {
     alerts.length ? `התראות פעילות (${alerts.length})` : "התראות פעילות");
   const waiting = alerts.filter((alert) => alert.status === "ACTIVE").length;
   document.title = waiting ? `(${waiting}) צמתים חכמים` : "צמתים חכמים";
-  renderToasts(alerts, names);
+  renderBanners(junctions, alerts, names);
 }
 
 function renderConnection() {
   const notice = byId("connection");
   notice.hidden = connected;
   byId("content").classList.toggle("stale", !connected);
-  setText(byId("updated"), lastUpdate ? `עודכן בשעה ${time.format(lastUpdate)}` : "אין נתונים");
   if (!connected) {
     const age = lastUpdate ? ` הנתונים נכונים לשעה ${time.format(lastUpdate)}.` : "";
     setText(notice, `אין חיבור לשרת.${age} מנסים להתחבר שוב.`);
   }
 }
 
+function tick() {
+  const now = new Date();
+  byId("clock").textContent = time.format(now);
+  // Wait for the next whole second, so the clock does not drift.
+  setTimeout(tick, 1000 - now.getMilliseconds());
+}
+
+tick();
 shownAlerts.load();
-poll();
+listen();
+refresh();

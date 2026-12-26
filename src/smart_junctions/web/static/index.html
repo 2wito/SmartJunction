@@ -9,9 +9,11 @@
   <script src="/static/app.js" defer></script>
 </head>
 <body>
+  <ul id="banners" class="banners" role="alert" aria-label="התראות חדשות"></ul>
+
   <header class="sign">
     <h1>צמתים חכמים</h1>
-    <p id="updated">טוען נתונים</p>
+    <time id="clock" aria-label="השעה עכשיו"></time>
   </header>
 
   <p id="connection" class="notice notice-connection" role="status" hidden></p>
@@ -30,8 +32,6 @@
       <p id="no-alerts" class="empty" hidden>אין התראות פעילות. התראה תופיע כאן כשהעומס בצומת יעלה לגבוה.</p>
     </section>
   </main>
-
-  <ul id="toasts" class="toasts" role="alert" aria-label="התראות חדשות"></ul>
 
   <template id="junction-template">
     <li class="junction">

@@ -40,7 +40,8 @@ ul { list-style: none; }
   outline: 3px solid #fff;
   outline-offset: -9px;
 }
-.sign h1 { font-size: 2.25rem; line-height: 1.2; }
+.sign h1, .sign time { font-size: 2.25rem; line-height: 1.2; }
+.sign time { font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .notice {
   margin-top: 1rem;
@@ -143,32 +144,38 @@ h2:focus { outline: none; }
 
 .empty { color: var(--muted); }
 
-.toasts {
-  position: fixed;
-  inset-block-end: 1.25rem;
-  inset-inline-end: 1.25rem;
-  width: min(22rem, calc(100vw - 2.5rem));
-  max-height: calc(100vh - 2.5rem);
+/* New alerts stay at the top of the screen, also while scrolling. */
+.banners {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  max-height: 50vh;
   overflow-y: auto;
 }
-.toasts .alert {
+.banners .alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  margin: 0 0 0.5rem;
+  padding: 0.75rem 1.25rem;
   border: 0;
-  border-radius: 0.6rem;
+  border-radius: 0.5rem;
   background: var(--high);
   color: #fff;
   animation: arrive 0.25s ease-out;
 }
-.toasts .alert-title { font-size: 1.15rem; }
-.toasts .alert-time { color: #fff; }
-.toasts button:enabled { border-color: #fff; background: none; color: #fff; }
-.toasts button:hover:enabled { background: #9d1015; }
-.toasts .acknowledge:enabled { background: #fff; color: var(--high); font-weight: 600; }
-.toasts .acknowledge:hover:enabled { background: #fbe3e3; }
-.toasts button:disabled { border-color: #fff; background: none; color: #fff; opacity: 0.7; }
-.toasts button:focus-visible { outline-color: #fff; outline-offset: -5px; }
-.toasts .acknowledge:focus-visible { outline-color: var(--sign); }
+.banners .alert-title { font-size: 1.35rem; }
+.banners .alert-time { color: #fff; }
+.banners .alert-actions { margin: 0; margin-inline-start: auto; }
+.banners button { border-color: #fff; background: none; color: #fff; }
+.banners button:hover:enabled { background: #9d1015; }
+.banners .acknowledge:enabled { border-color: #fff; background: #fff; color: var(--high); font-weight: 600; }
+.banners .acknowledge:hover:enabled { background: #fbe3e3; }
+.banners button:focus-visible { outline-color: #fff; outline-offset: -5px; }
+.banners .acknowledge:focus-visible { outline-color: var(--sign); }
 
-@keyframes arrive { from { transform: translateY(1.5rem); opacity: 0; } }
+@keyframes arrive { from { transform: translateY(-1.5rem); opacity: 0; } }
 
 @media (max-width: 68rem) {
   main { grid-template-columns: minmax(0, 1fr); }
@@ -179,5 +186,5 @@ h2:focus { outline: none; }
   .controls { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .toasts .alert { animation: none; }
+  .banners .alert { animation: none; }
 }
