@@ -1,14 +1,134 @@
 # צמתים חכמים
 
-מערכת MVP לניהול צמתים חכמים: סטטוס ועומס תנועה לכל צומת, והתראה כשהעומס עולה לגבוה.
+מערכת לניטור צמתים בזמן אמת. היא מציגה את הסטטוס ואת עומס התנועה בכל צומת, מתריעה כשהעומס עולה לגבוה או כשצומת מתנתק, ושומרת יומן של כל האירועים.
 
-- רשימת צמתים עם סטטוס (ONLINE / OFFLINE) ורמת עומס (LOW / MED / HIGH)
-- באנר אדום כשצומת עובר לעומס HIGH
-- התראה ברשימה כשצומת מתנתק
-- יומן אירועים עם סינון לפי צומת, תאריך וטווח שעות
-- רשימת התראות פעילות ואישור התראה (acknowledge)
+![המסך הראשי: באנר אדום על עומס גבוה, רשימת הצמתים וההתראות הפעילות](docs/images/dashboard.png)
 
-הטכנולוגיות: Python, ‏FastAPI, ‏Pydantic, ‏SQLite ו-pytest. המסך כתוב ב-HTML ו-JavaScript בלי ספריות.
+**תוכן:** [איך זה עובד](#איך-זה-עובד) | [צילומי מסך](#צילומי-מסך) | [טכנולוגיות](#טכנולוגיות) | [ארכיטקטורה](#ארכיטקטורה) | [התקנה והרצה](#התקנה-והרצה) | [API](#api) | [מגבלות](#מגבלות)
+
+## איך זה עובד
+
+1. **דיווח:** כל צומת מדווח על עומס נמוך, בינוני או גבוה. בגרסה הזו הדיווחים מגיעים מסימולטור, מהמסך או מה-API, ולא מחיישנים אמיתיים.
+2. **התראה:** כשהעומס עולה לגבוה, קופץ באנר אדום ונפתחת התראה. גם צומת שמתנתק מקבל התראה ברשימה.
+3. **טיפול:** המפעיל מאשר את ההתראה. היא נשארת ברשימה עד שגם הבעיה עצמה מסתיימת.
+4. **תיעוד:** כל שינוי עומס, ניתוק וחיבור נשמר ביומן, ואפשר לסנן אותו לפי צומת, תאריך ושעה.
+
+כל המסכים הפתוחים מתעדכנים מיד, בלי לרענן את הדף.
+
+## צילומי מסך
+
+### יומן האירועים
+
+![יומן האירועים עם סינון לפי צומת, תאריך וטווח שעות](docs/images/event-log.png)
+
+### בטלפון
+
+<img src="docs/images/mobile.png" width="300" alt="המסך בטלפון, עם באנר התראה בראש הדף">
+
+## טכנולוגיות
+
+| טכנולוגיה | תפקיד במערכת | למה נבחרה |
+|---|---|---|
+| Python 3.13 | שפת השרת והסימולטור | |
+| FastAPI | ה-API והגשת המסך | תיעוד אינטראקטיבי נוצר אוטומטית ב-`/docs` |
+| Pydantic | בדיקת הקלט ומבנה התשובות | קלט לא חוקי נדחה לפני שהוא מגיע ללוגיקה |
+| SQLite | שמירת הצמתים, ההתראות והיומן | קובץ אחד, בלי שרת נפרד |
+| Server-Sent Events | עדכון המסכים בזמן אמת | העדכונים זורמים רק מהשרת לדפדפן, ולכן אין צורך ב-WebSocket |
+| HTML, CSS ו-JavaScript | המסך | בלי ספריות ובלי שלב בנייה |
+| pytest | בדיקות אוטומטיות | |
+
+הגישה ל-SQLite היא ב-SQL ישיר דרך הספרייה הסטנדרטית של Python, בלי ORM.
+
+## ארכיטקטורה
+
+המערכת היא מונוליט מודולרי: תהליך אחד ומסד נתונים אחד, עם שלושה מודולים נפרדים שלא מייבאים זה את זה.
+
+```mermaid
+flowchart TB
+    Page["Web page<br/>HTML + JavaScript"]
+    Simulator["Traffic simulator<br/>separate process"]
+
+    subgraph Server["FastAPI server"]
+        API["HTTP API<br/>validation with Pydantic"]
+        SSE["Change stream<br/>GET /events"]
+        Intersections["intersections<br/>status and traffic level"]
+        Bus(["Event bus"])
+        Alerts["alerts<br/>open and acknowledge"]
+        Log["event_log<br/>history"]
+    end
+
+    DB[("SQLite")]
+
+    Page -->|"read and update"| API
+    Simulator -->|"traffic reports"| API
+    API --> Intersections
+    API --> Alerts
+    API --> Log
+    Intersections -->|"domain events"| Bus
+    Bus --> Alerts
+    Bus --> Log
+    Intersections --> DB
+    Alerts --> DB
+    Log --> DB
+    SSE -.->|"something changed"| Page
+```
+
+### מה קורה כשהעומס עולה לגבוה
+
+```mermaid
+sequenceDiagram
+    participant S as Simulator
+    participant I as intersections
+    participant A as alerts
+    participant L as event_log
+    participant D as SQLite
+    participant P as Web page
+
+    S->>I: PATCH traffic = HIGH
+    rect rgba(11, 78, 162, 0.12)
+        Note over I,D: One transaction
+        I->>D: Save traffic level
+        I->>L: TrafficChanged
+        L->>D: Save log entry
+        I->>A: TrafficBecameHigh
+        A->>D: Open alert
+    end
+    I-->>P: Something changed (SSE)
+    P->>I: Reload data from the API
+    Note over P: Red banner appears
+```
+
+- **הכול או כלום:** העומס, ההתראה והיומן נשמרים בטרנזקציה אחת. אם אחד מהם נכשל, כולם מתבטלים.
+- **ההודעה למסך נשלחת רק אחרי השמירה, ובלי נתונים.** המסך טוען את המצב מה-API, ולכן הודעה שאבדה לא יוצרת מידע שגוי. לגיבוי, המסך מתרענן גם כל 30 שניות.
+
+### Ports & Adapters
+
+כל מודול בנוי מאותן שכבות. כללי הדומיין כתובים בפייתון טהור, ולא תלויים ב-FastAPI או ב-SQLite.
+
+```mermaid
+flowchart LR
+    Web["API adapter<br/>FastAPI, Pydantic"] --> App["Application<br/>use cases"]
+    App --> Domain["Domain<br/>business rules"]
+    App --> Port["Port<br/>repository interface"]
+    Storage["SQLite adapter"] -.->|implements| Port
+```
+
+### מבנה התיקיות
+
+```text
+src/smart_junctions/
+├── main.py          # create the FastAPI app
+├── bootstrap.py     # connect ports to adapters
+├── intersections/   # junctions, status, traffic level
+│   ├── domain/      # business rules, plain Python
+│   ├── application/ # use cases and ports
+│   └── adapters/    # FastAPI, Pydantic, SQLite, demo data
+├── alerts/          # same structure
+├── event_log/       # history of intersection events, same structure
+├── shared/          # events, transactions, common ports
+├── simulator/       # simulated sensors, a separate process
+└── web/             # the Hebrew page
+```
 
 ## התקנה והרצה
 
@@ -77,32 +197,9 @@ python -m venv .venv
 - אישור חוזר מצליח ושומר את זמן האישור הראשון.
 - צומת מנותק שומר את העומס האחרון הידוע ולא מקבל עדכוני עומס. אם העומס היה HIGH לפני הניתוק, דיווח HIGH אחרי החיבור לא ייצור התראה חדשה.
 
-## יומן האירועים
+## מה נרשם ביומן
 
 היומן שומר כל שינוי עומס, ניתוק וחיבור. דיווח שלא שינה דבר לא נרשם. ב-API, הזמנים `start` (כולל) ו-`end` (לא כולל) חייבים לכלול אזור זמן, למשל `2026-01-31T13:00:00Z`.
-
-## ארכיטקטורה
-
-מונוליט מודולרי במבנה Ports & Adapters:
-
-```text
-src/smart_junctions/
-├── main.py          # create the FastAPI app
-├── bootstrap.py     # connect ports to adapters
-├── intersections/   # junctions, status, traffic level
-│   ├── domain/      # business rules, plain Python
-│   ├── application/ # use cases and ports
-│   └── adapters/    # FastAPI, Pydantic, SQLite, demo data
-├── alerts/          # same structure
-├── event_log/       # history of intersection events, same structure
-├── shared/          # events, transactions, common ports
-├── simulator/       # simulated sensors, a separate process
-└── web/             # the Hebrew page
-```
-
-המודולים `intersections`, `alerts` ו-`event_log` לא מייבאים זה את זה. כשצומת עובר ל-HIGH מתפרסם האירוע `TrafficBecameHigh`, ו-`alerts` פותח התראה באותה טרנזקציה. אם יצירת ההתראה נכשלת, גם עדכון העומס מתבטל. אירועים דומים מודיעים שהעומס ירד, שצומת התנתק או שחובר מחדש.
-
-אחרי שמירת שינוי, השרת שולח למסכים הפתוחים הודעה ב-`/events`, והמסך טוען את הנתונים מה-API. ההודעה לא כוללת נתונים, ולכן הודעה שאבדה לא יוצרת מידע שגוי. לגיבוי, המסך מתרענן גם כל 30 שניות.
 
 ## מגבלות
 
