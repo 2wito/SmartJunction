@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smart-junctions"
+version = "0.1.0"
+description = "Smart junction management MVP"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi",
+    "pydantic>=2",
+    "uvicorn",
+]
+
+[project.optional-dependencies]
+dev = [
+    "httpx2",
+    "pytest",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"smart_junctions.web" = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"

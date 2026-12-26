@@ -1,0 +1,35 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+
+from smart_junctions.alerts.adapters import api as alerts_api
+from smart_junctions.bootstrap import Container
+from smart_junctions.intersections.adapters import api as intersections_api
+from smart_junctions.web.routes import add_page
+
+DEFAULT_DB_PATH = Path("smart_junctions.db")
+
+
+def create_app(db_path: Path = DEFAULT_DB_PATH) -> FastAPI:
+    container = Container(db_path)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        container.initialize_database()
+        yield
+
+    app = FastAPI(title="Smart Junctions", lifespan=lifespan)
+    app.include_router(intersections_api.create_router(container.intersection_service))
+    app.include_router(alerts_api.create_router(container.alert_service))
+    add_page(app)
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    return app
+
+
+app = create_app()

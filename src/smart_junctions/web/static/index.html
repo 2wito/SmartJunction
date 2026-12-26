@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>צמתים חכמים</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="sign">
+    <h1>צמתים חכמים</h1>
+    <p id="updated">טוען נתונים</p>
+  </header>
+
+  <p id="connection" class="notice notice-connection" role="status" hidden></p>
+  <p id="action-error" class="notice notice-error" role="alert" hidden></p>
+
+  <main id="content">
+    <section aria-labelledby="junctions-title">
+      <h2 id="junctions-title">צמתים</h2>
+      <ul id="junctions" class="junctions"></ul>
+      <p id="no-junctions" class="empty" hidden>אין צמתים במערכת.</p>
+    </section>
+
+    <section aria-labelledby="alerts-title">
+      <h2 id="alerts-title" tabindex="-1">התראות פעילות</h2>
+      <ul id="alerts" class="alerts"></ul>
+      <p id="no-alerts" class="empty" hidden>אין התראות פעילות. התראה תופיע כאן כשהעומס בצומת יעלה לגבוה.</p>
+    </section>
+  </main>
+
+  <ul id="toasts" class="toasts" role="alert" aria-label="התראות חדשות"></ul>
+
+  <template id="junction-template">
+    <li class="junction">
+      <div class="identity">
+        <h3 class="name"></h3>
+        <p class="status"></p>
+      </div>
+      <div class="load">
+        <div class="road" aria-hidden="true"></div>
+        <p class="load-text"></p>
+      </div>
+      <div class="controls">
+        <div class="levels" role="group">
+          <button type="button" data-level="LOW">נמוך</button>
+          <button type="button" data-level="MED">בינוני</button>
+          <button type="button" data-level="HIGH">גבוה</button>
+        </div>
+        <button type="button" class="toggle"></button>
+      </div>
+    </li>
+  </template>
+
+  <template id="alert-template">
+    <li class="alert">
+      <p class="alert-title"></p>
+      <p class="alert-time"></p>
+      <div class="alert-actions">
+        <button type="button" class="acknowledge">אישור התראה</button>
+        <button type="button" class="close">סגירה</button>
+      </div>
+    </li>
+  </template>
+</body>
+</html>
