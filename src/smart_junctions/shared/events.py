@@ -3,6 +3,16 @@ from datetime import datetime
 
 
 @dataclass(frozen=True)
+class TrafficChanged:
+    """An intersection's traffic level is different from the previous report."""
+
+    intersection_id: int
+    previous_level: str
+    current_level: str
+    occurred_at: datetime
+
+
+@dataclass(frozen=True)
 class TrafficBecameHigh:
     """An intersection's traffic level moved from LOW or MED to HIGH."""
 

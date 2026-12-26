@@ -1,6 +1,8 @@
 "use strict";
 
 const BACKUP_REFRESH_MS = 30000;
+const LOG_PAGE = 50;
+const LOG_MAX = 500;
 const TIMEOUT_MS = 8000;
 const CARS_IN_ROAD = 10;
 const ACTION_ERRORS = {
@@ -29,6 +31,8 @@ let lastUpdate = null;
 let previousLevels = new Map();
 let loading = null;
 let loadAgain = false;
+let logLimit = LOG_PAGE;
+let today = localDate(new Date());
 
 async function api(path, method = "GET", body) {
   const response = await fetch(path, {
@@ -46,10 +50,16 @@ async function api(path, method = "GET", body) {
 
 async function load() {
   try {
-    const [junctions, alerts] = await Promise.all([api("/intersections"), api("/alerts/active")]);
+    const logUrl = getLogUrl();
+    const [junctions, alerts, log] = await Promise.all([
+      api("/intersections"),
+      api("/alerts/active"),
+      logUrl && api(logUrl),
+    ]);
     connected = true;
     lastUpdate = new Date();
     render(junctions, alerts);
+    if (log) renderLog(log, junctions);
   } catch (error) {
     console.error(error);
     connected = false;
@@ -283,6 +293,99 @@ function render(junctions, alerts) {
   renderBanners(junctions, alerts, names);
 }
 
+function localDate(date) {
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// Return the address for the current filter, or null when the range is invalid.
+function getLogUrl() {
+  const [junction, date, from, to] =
+    ["log-junction", "log-date", "log-from", "log-to"].map((id) => byId(id).value);
+  const query = new URLSearchParams({ limit: logLimit });
+  if (junction) query.set("intersection_id", junction);
+  const invalid = Boolean(date && from && to && from > to);
+  byId("log-error").hidden = !invalid;
+  if (invalid) return null;
+  if (date) {
+    const start = new Date(`${date}T${from || "00:00"}`);
+    const end = new Date(`${date}T${to || "23:59"}`);
+    // The chosen end minute is included.
+    end.setMinutes(end.getMinutes() + 1);
+    query.set("start", start.toISOString());
+    query.set("end", end.toISOString());
+  }
+  return `/log?${query}`;
+}
+
+function describeEntry(entry) {
+  if (entry.type === "WENT_OFFLINE") return "הצומת התנתק";
+  if (entry.type === "CAME_ONLINE") return "הצומת חובר";
+  const order = Object.keys(LEVELS);
+  const rose = order.indexOf(entry.current_level) > order.indexOf(entry.previous_level);
+  const [previous, current] = [entry.previous_level, entry.current_level].map((level) => LEVELS[level].text);
+  return `העומס ${rose ? "עלה" : "ירד"} מ${previous} ל${current}`;
+}
+
+function renderLog({ items, has_more: hasMore }, junctions) {
+  const names = new Map(junctions.map((junction) => [junction.id, junction.name]));
+  syncList(byId("log-junction"), [{ id: "", name: "כל הצמתים" }, ...junctions], ({ id }) => id,
+    () => document.createElement("option"),
+    (option, { id, name }) => {
+      option.value = id;
+      setText(option, name);
+    });
+  syncList(byId("log-entries"), items, ({ id, occurred_at }) => `${id}|${occurred_at}`,
+    () => fromTemplate("log-template"),
+    (row, entry) => {
+      const becameHigh = entry.current_level === "HIGH";
+      const event = row.querySelector(".log-event");
+      setText(row.querySelector(".log-time"), formatMoment(entry.occurred_at));
+      setText(row.querySelector(".log-name"),
+        names.get(entry.intersection_id) ?? `צומת ${entry.intersection_id}`);
+      setText(event, describeEntry(entry));
+      event.classList.toggle("important", becameHigh || entry.type === "WENT_OFFLINE");
+      event.classList.toggle("high", becameHigh);
+    });
+  byId("no-log").hidden = items.length > 0;
+  byId("log-more").hidden = !hasMore || items.length >= LOG_MAX;
+  byId("log-limit").hidden = !hasMore || items.length < LOG_MAX;
+}
+
+function setUpLogFilter() {
+  const form = byId("log-filter");
+  const date = byId("log-date");
+  const apply = () => {
+    logLimit = LOG_PAGE;
+    // A time range needs a date. Without one, all days are shown.
+    byId("log-from").disabled = byId("log-to").disabled = !date.value;
+    refresh();
+  };
+  date.value = today;
+  form.addEventListener("change", apply);
+  form.addEventListener("submit", (event) => event.preventDefault());
+  form.addEventListener("reset", (event) => {
+    event.preventDefault();
+    for (const id of ["log-junction", "log-from", "log-to"]) byId(id).value = "";
+    date.value = today;
+    apply();
+  });
+  byId("log-more").addEventListener("click", () => {
+    logLimit = Math.min(logLimit + LOG_PAGE, LOG_MAX);
+    refresh();
+  });
+}
+
+// After midnight, a filter that shows today moves on to the new day.
+function followToday(now) {
+  const current = localDate(now);
+  if (current === today) return;
+  const date = byId("log-date");
+  if (date.value === today) date.value = current;
+  today = current;
+  refresh();
+}
+
 function renderConnection() {
   const notice = byId("connection");
   notice.hidden = connected;
@@ -297,10 +400,12 @@ function tick() {
   const now = new Date();
   byId("clock").textContent = time.format(now);
   document.querySelectorAll("#alerts [data-since]").forEach(updateAge);
+  followToday(now);
   // Wait for the next whole second, so the clock does not drift.
   setTimeout(tick, 1000 - now.getMilliseconds());
 }
 
+setUpLogFilter();
 tick();
 shownAlerts.load();
 listen();

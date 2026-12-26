@@ -4,6 +4,7 @@ from smart_junctions.intersections.domain.intersection import (
     IntersectionStatus,
     TrafficLevel,
 )
+from smart_junctions.shared.events import TrafficChanged
 from smart_junctions.shared.ports import Clock, EventPublisher, TransactionFactory
 
 
@@ -43,8 +44,11 @@ class IntersectionService:
     def report_traffic(self, intersection_id: int, level: TrafficLevel) -> Intersection:
         with self._transaction():
             intersection = self._get(intersection_id)
-            event = intersection.report_traffic(level, at=self._clock())
+            previous, now = intersection.traffic_level, self._clock()
+            event = intersection.report_traffic(level, at=now)
             self._repository.save(intersection)
+            if level is not previous:
+                self._publish(TrafficChanged(intersection_id, previous, level, now))
             if event is not None:
                 self._publish(event)
         return intersection

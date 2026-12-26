@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from smart_junctions.alerts.adapters import api as alerts_api
 from smart_junctions.bootstrap import Container
+from smart_junctions.event_log.adapters import api as event_log_api
 from smart_junctions.intersections.adapters import api as intersections_api
 from smart_junctions.shared.database import is_busy
 from smart_junctions.web.events import add_events
@@ -27,6 +28,7 @@ def create_app(db_path: Path = DEFAULT_DB_PATH) -> FastAPI:
     app = FastAPI(title="Smart Junctions", lifespan=lifespan)
     app.include_router(intersections_api.create_router(container.intersection_service))
     app.include_router(alerts_api.create_router(container.alert_service))
+    app.include_router(event_log_api.create_router(container.event_log_service))
     add_events(app, container.changes)
     add_page(app)
 

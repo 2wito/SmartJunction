@@ -108,7 +108,7 @@ h2 { margin-bottom: 0.6rem; font-size: 1.3rem; }
 .controls { display: flex; gap: 0.75rem; }
 .levels { display: flex; }
 
-button {
+button, select, input {
   min-height: 2.5rem;
   padding: 0.35rem 0.85rem;
   border: 1px solid #7b8792;
@@ -121,6 +121,7 @@ button {
 button:hover:enabled { background: #eef3f8; }
 button:disabled { color: #737d87; border-color: var(--line); cursor: not-allowed; }
 button[aria-busy="true"] { opacity: 0.6; cursor: progress; }
+select:focus-visible, input:focus-visible, .log-results:focus-visible,
 button:focus-visible { outline: 3px solid var(--sign); outline-offset: 2px; }
 h2:focus { outline: none; }
 
@@ -149,6 +150,22 @@ h2:focus { outline: none; }
 
 .empty { color: var(--muted); }
 .summary { margin: -0.4rem 0 0.7rem; color: var(--muted); }
+
+.log { grid-column: 1 / -1; min-width: 0; }
+.log-filter { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; margin-bottom: 0.75rem; }
+.log-filter label { display: grid; gap: 0.15rem; color: var(--muted); }
+.log-filter select, .log-filter input { max-width: 14rem; color: var(--asphalt); cursor: auto; }
+.log-filter input:disabled { background: var(--ground); }
+.log-error { margin-bottom: 0.75rem; color: var(--high); font-weight: 600; }
+.log-results { max-height: 26rem; overflow-y: auto; border-radius: 0.5rem; background: var(--surface); }
+.log-results > p, .log-results > button { margin: 0.9rem 1.25rem; }
+.log table { width: 100%; border-collapse: collapse; }
+.log th, .log td { padding: 0.5rem 1.25rem; text-align: start; overflow-wrap: anywhere; }
+.log th { position: sticky; top: 0; background: var(--asphalt); color: #fff; font-weight: 600; }
+.log tbody tr + tr td { border-top: 1px solid var(--line); }
+.log-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.log-event.important { font-weight: 700; }
+.log-event.high { color: var(--high); }
 
 /* New alerts stay at the top of the screen, also while scrolling. */
 .banners {
@@ -189,6 +206,7 @@ h2:focus { outline: none; }
   main { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 46rem) {
+  .log th, .log td { padding-inline: 0.7rem; }
   .junction { grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
   .identity { display: flex; justify-content: space-between; align-items: baseline; }
   .controls { flex-wrap: wrap; }

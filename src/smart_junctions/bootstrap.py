@@ -10,6 +10,8 @@ from threading import Lock
 from smart_junctions.alerts.adapters import sqlite as alerts_sqlite
 from smart_junctions.alerts.application.service import AlertService
 from smart_junctions.alerts.domain.alert import AlertKind
+from smart_junctions.event_log.adapters import sqlite as event_log_sqlite
+from smart_junctions.event_log.application.service import EventLogService
 from smart_junctions.intersections.adapters import sqlite as intersections_sqlite
 from smart_junctions.intersections.adapters.seed import seed_if_empty
 from smart_junctions.intersections.application.service import IntersectionService
@@ -24,6 +26,7 @@ from smart_junctions.shared.events import (
     IntersectionCameOnline,
     IntersectionWentOffline,
     TrafficBecameHigh,
+    TrafficChanged,
     TrafficLeftHigh,
 )
 
@@ -58,6 +61,7 @@ class Container:
         with closing(connect(self._db_path)) as connection, transaction(connection):
             intersections_sqlite.create_schema(connection)
             alerts_sqlite.create_schema(connection)
+            event_log_sqlite.create_schema(connection)
             repository = intersections_sqlite.SqliteIntersectionRepository(connection)
             seed_if_empty(repository, at=utc_now())
             alerts = self._alert_service(connection)
@@ -74,13 +78,17 @@ class Container:
     def intersection_service(self) -> Iterator[IntersectionService]:
         """Yield a service with its own connection, closed after the request."""
         with closing(connect(self._db_path)) as connection:
-            # Alerts share this connection, so both modules commit together.
+            # All modules share this connection, so their changes commit together.
             alerts = self._alert_service(connection)
             bus = EventBus()
             bus.subscribe(TrafficBecameHigh, alerts.on_traffic_became_high)
             bus.subscribe(TrafficLeftHigh, alerts.on_traffic_left_high)
             bus.subscribe(IntersectionWentOffline, alerts.on_intersection_went_offline)
             bus.subscribe(IntersectionCameOnline, alerts.on_intersection_came_online)
+            log = EventLogService(event_log_sqlite.SqliteEntryRepository(connection))
+            bus.subscribe(TrafficChanged, log.on_traffic_changed)
+            bus.subscribe(IntersectionWentOffline, log.on_intersection_went_offline)
+            bus.subscribe(IntersectionCameOnline, log.on_intersection_came_online)
             yield IntersectionService(
                 repository=intersections_sqlite.SqliteIntersectionRepository(
                     connection
@@ -94,3 +102,8 @@ class Container:
         """Yield a service with its own connection, closed after the request."""
         with closing(connect(self._db_path)) as connection:
             yield self._alert_service(connection)
+
+    def event_log_service(self) -> Iterator[EventLogService]:
+        """Yield a service with its own connection, closed after the request."""
+        with closing(connect(self._db_path)) as connection:
+            yield EventLogService(event_log_sqlite.SqliteEntryRepository(connection))
