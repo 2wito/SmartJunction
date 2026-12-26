@@ -33,12 +33,15 @@ def test_traffic_change_is_announced_after_it_is_saved(api):
         set_traffic(api, "HIGH")
         wait_for_change(stream)
 
-        assert len(api.request("GET", "/alerts/active")) == 1
+        assert any(
+            alert["kind"] == "HIGH_TRAFFIC"
+            for alert in api.request("GET", "/alerts/active")
+        )
 
 
 def test_status_change_and_acknowledgement_are_announced(api):
     set_traffic(api, "HIGH")
-    [alert] = api.request("GET", "/alerts/active")
+    alert = api.request("GET", "/alerts/active")[0]
 
     with open_stream(api) as stream:
         api.request("POST", f"/alerts/{alert['id']}/acknowledge")

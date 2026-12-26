@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from threading import Lock
 
 
@@ -31,7 +31,6 @@ class ChangeNotifier:
         with self._lock:
             subscribers = list(self._subscribers.items())
         for changed, loop in subscribers:
-            try:
+            # The loop may already be closed while the server is stopping.
+            with suppress(RuntimeError):
                 loop.call_soon_threadsafe(changed.set)
-            except RuntimeError:
-                pass  # The loop closed while the server was stopping.

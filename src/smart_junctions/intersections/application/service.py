@@ -34,8 +34,10 @@ class IntersectionService:
     ) -> Intersection:
         with self._transaction():
             intersection = self._get(intersection_id)
-            intersection.change_status(status, at=self._clock())
+            event = intersection.change_status(status, at=self._clock())
             self._repository.save(intersection)
+            if event is not None:
+                self._publish(event)
         return intersection
 
     def report_traffic(self, intersection_id: int, level: TrafficLevel) -> Intersection:

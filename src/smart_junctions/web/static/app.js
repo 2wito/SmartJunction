@@ -3,15 +3,26 @@
 const BACKUP_REFRESH_MS = 30000;
 const TIMEOUT_MS = 8000;
 const CARS_IN_ROAD = 10;
+const ACTION_ERRORS = {
+  409: "הצומת מנותק ולא מקבל עדכוני עומס. חברו אותו ונסו שוב.",
+  503: "השרת עמוס כרגע. נסו שוב בעוד רגע.",
+};
 const LEVELS = {
   LOW: { text: "נמוך", cars: 2 },
   MED: { text: "בינוני", cars: 5 },
   HIGH: { text: "גבוה", cars: 10 },
 };
 
+const ALERT_KINDS = {
+  HIGH_TRAFFIC: { title: "עומס גבוה", ongoing: "העומס עדיין גבוה", ended: "העומס כבר ירד" },
+  OFFLINE: { title: "מנותק", ongoing: "הצומת עדיין מנותק", ended: "הצומת חובר מחדש" },
+};
+
 const byId = (id) => document.getElementById(id);
 const time = new Intl.DateTimeFormat("he-IL", { timeStyle: "medium" });
 const dateTime = new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyle: "medium" });
+
+const relative = new Intl.RelativeTimeFormat("he", { numeric: "always" });
 
 let connected = true;
 let lastUpdate = null;
@@ -74,20 +85,21 @@ setInterval(() => {
   refresh();
 }, BACKUP_REFRESH_MS);
 
-async function act(path, method, body) {
+async function act(button, path, method, body) {
+  // Ignore a second click while the first one is being handled.
+  if (button.ariaBusy === "true") return;
+  button.ariaBusy = "true";
   const message = byId("action-error");
   message.hidden = true;
   try {
     await api(path, method, body);
   } catch (error) {
     console.error(error);
-    message.textContent =
-      error.status === 409
-        ? "הצומת מנותק ולא מקבל עדכוני עומס. חברו אותו ונסו שוב."
-        : "הפעולה לא בוצעה. נסו שוב.";
+    message.textContent = ACTION_ERRORS[error.status] ?? "הפעולה לא בוצעה. נסו שוב.";
     message.hidden = false;
   }
   await refresh();
+  button.ariaBusy = null;
 }
 
 // Each tab shows an alert once for every rise to HIGH, also after a reload. The creation time is part
@@ -120,8 +132,8 @@ function syncList(list, items, keyOf, create, update) {
     const element = existing.get(key) ?? create(item);
     existing.delete(key);
     element.dataset.key = key;
-    update(element, item);
     if (list.children[index] !== element) list.insertBefore(element, list.children[index] ?? null);
+    update(element, item);
   });
   existing.forEach((element) => element.remove());
 }
@@ -141,10 +153,11 @@ function createJunction(junction) {
   const url = `/intersections/${junction.id}`;
   element.querySelectorAll("button[data-level]").forEach((button) => {
     button.addEventListener("click", () =>
-      act(`${url}/traffic`, "PATCH", { traffic_level: button.dataset.level }));
+      act(button, `${url}/traffic`, "PATCH", { traffic_level: button.dataset.level }));
   });
-  element.querySelector(".toggle").addEventListener("click", () =>
-    act(`${url}/status`, "PATCH", {
+  const toggle = element.querySelector(".toggle");
+  toggle.addEventListener("click", () =>
+    act(toggle, `${url}/status`, "PATCH", {
       status: element.classList.contains("offline") ? "ONLINE" : "OFFLINE",
     }));
   return element;
@@ -176,24 +189,62 @@ function createAlert(alert, isBanner) {
   const element = fromTemplate("alert-template");
   const acknowledge = element.querySelector(".acknowledge");
   acknowledge.addEventListener("click", async () => {
-    await act(`/alerts/${alert.id}/acknowledge`, "POST");
+    await act(acknowledge, `/alerts/${alert.id}/acknowledge`, "POST");
     if (!acknowledge.checkVisibility()) byId("alerts-title").focus();
   });
   const close = element.querySelector(".close");
   if (isBanner) close.addEventListener("click", () => element.remove());
   else close.remove();
+  element.dataset.kind = alert.kind;
   return element;
 }
 
 function updateAlert(element, alert, names) {
+  const kind = ALERT_KINDS[alert.kind];
   const name = names.get(alert.intersection_id) ?? `צומת ${alert.intersection_id}`;
-  setText(element.querySelector(".alert-title"), `עומס גבוה: ${name}`);
+  setText(element.querySelector(".alert-title"), `${kind.title}: ${name}`);
   const acknowledged = alert.status === "ACKNOWLEDGED";
-  const when = dateTime.format(new Date(acknowledged ? alert.acknowledged_at : alert.created_at));
   element.classList.toggle("acknowledged", acknowledged);
-  setText(element.querySelector(".alert-time"),
-    acknowledged ? `אושרה: ${when}. העומס עדיין גבוה.` : when);
+  element.querySelector(".alert-time").dataset.since = alert.created_at;
+  updateAge(element.querySelector(".alert-time"));
+  const state = element.querySelector(".alert-state");
+  state.hidden = !acknowledged && alert.ongoing;
+  setText(state, acknowledged
+    ? `אושרה בשעה ${formatMoment(alert.acknowledged_at)}. ${kind.ongoing}.`
+    : `${kind.ended}. ממתינה לאישור.`);
   element.querySelector(".alert-actions").hidden = acknowledged;
+}
+
+function formatMoment(iso) {
+  const date = new Date(iso);
+  const isToday = date.toDateString() === new Date().toDateString();
+  return (isToday ? time : dateTime).format(date);
+}
+
+function formatAge(iso) {
+  const minutes = Math.floor((Date.now() - new Date(iso)) / 60000);
+  if (minutes < 1) return "עכשיו";
+  if (minutes < 60) return relative.format(-minutes, "minute");
+  if (minutes < 24 * 60) return relative.format(-Math.floor(minutes / 60), "hour");
+  return relative.format(-Math.floor(minutes / (24 * 60)), "day");
+}
+
+function updateAge(element) {
+  const { since } = element.dataset;
+  // Banners show no age: a changing text would be read aloud again.
+  const age = element.closest(".banners") ? "" : ` (${formatAge(since)})`;
+  setText(element, formatMoment(since) + age);
+}
+
+function renderSummary(junctions) {
+  const offline = junctions.filter(({ status }) => status === "OFFLINE").length;
+  const high = junctions.filter(({ status, traffic_level }) =>
+    status === "ONLINE" && traffic_level === "HIGH").length;
+  const problems = [high && `בעומס גבוה: ${high}`, offline && `מנותקים: ${offline}`].filter(Boolean);
+  setText(byId("summary"), problems.length
+    ? `${problems.join(", ")} (מתוך ${junctions.length} צמתים)`
+    : "כל הצמתים מחוברים ואין עומס גבוה");
+  byId("summary").hidden = junctions.length === 0;
 }
 
 function renderBanners(junctions, alerts, names) {
@@ -209,7 +260,7 @@ function renderBanners(junctions, alerts, names) {
   const banners = byId("banners");
   const open = new Set([...banners.children].map((element) => element.dataset.key));
   const visible = alerts.filter(
-    (alert) => alert.status === "ACTIVE" &&
+    (alert) => alert.kind === "HIGH_TRAFFIC" && alert.status === "ACTIVE" &&
       (open.has(alertKey(alert)) || !shownAlerts.keys.has(alertKey(alert))));
   syncList(banners, visible, alertKey, (alert) => createAlert(alert, true),
     (element, alert) => updateAlert(element, alert, names));
@@ -222,6 +273,7 @@ function render(junctions, alerts) {
   syncList(byId("junctions"), junctions, (junction) => junction.id, createJunction, updateJunction);
   syncList(byId("alerts"), alerts, alertKey, (alert) => createAlert(alert, false),
     (element, alert) => updateAlert(element, alert, names));
+  renderSummary(junctions);
   byId("no-junctions").hidden = junctions.length > 0;
   byId("no-alerts").hidden = alerts.length > 0;
   setText(byId("alerts-title"),
@@ -244,6 +296,7 @@ function renderConnection() {
 function tick() {
   const now = new Date();
   byId("clock").textContent = time.format(now);
+  document.querySelectorAll("#alerts [data-since]").forEach(updateAge);
   // Wait for the next whole second, so the clock does not drift.
   setTimeout(tick, 1000 - now.getMilliseconds());
 }

@@ -1,6 +1,13 @@
+from datetime import datetime
+
 from smart_junctions.alerts.application.ports import AlertRepository
-from smart_junctions.alerts.domain.alert import Alert, AlertStatus
-from smart_junctions.shared.events import TrafficBecameHigh, TrafficLeftHigh
+from smart_junctions.alerts.domain.alert import Alert, AlertKind, AlertStatus
+from smart_junctions.shared.events import (
+    IntersectionCameOnline,
+    IntersectionWentOffline,
+    TrafficBecameHigh,
+    TrafficLeftHigh,
+)
 from smart_junctions.shared.ports import Clock, TransactionFactory
 
 
@@ -33,21 +40,46 @@ class AlertService:
             self._repository.update(alert)
         return alert
 
-    def on_traffic_became_high(self, event: TrafficBecameHigh) -> None:
-        """Open an alert, or reuse the one still waiting for acknowledgement.
+    # The methods below run inside the caller's transaction.
 
-        Runs inside the publisher's transaction.
-        """
-        alert = self._repository.latest_for(event.intersection_id)
-        if alert is None or alert.status is AlertStatus.ACKNOWLEDGED:
-            self._repository.add_active(event.intersection_id, event.occurred_at)
-        else:
-            alert.traffic_high = True
-            self._repository.update(alert)
+    def on_traffic_became_high(self, event: TrafficBecameHigh) -> None:
+        self._start(event.intersection_id, AlertKind.HIGH_TRAFFIC, event.occurred_at)
 
     def on_traffic_left_high(self, event: TrafficLeftHigh) -> None:
-        """Record that traffic dropped. Runs inside the publisher's transaction."""
-        alert = self._repository.latest_for(event.intersection_id)
+        self._end(event.intersection_id, AlertKind.HIGH_TRAFFIC)
+
+    def on_intersection_went_offline(self, event: IntersectionWentOffline) -> None:
+        self._start(event.intersection_id, AlertKind.OFFLINE, event.occurred_at)
+
+    def on_intersection_came_online(self, event: IntersectionCameOnline) -> None:
+        self._end(event.intersection_id, AlertKind.OFFLINE)
+
+    def ensure_ongoing(
+        self, intersection_id: int, kind: AlertKind, since: datetime
+    ) -> None:
+        """Make sure a problem that exists at startup is listed.
+
+        Covers demo data and databases from older versions. An alert that was
+        already acknowledged is not opened again.
+        """
+        alert = self._repository.latest_for(intersection_id, kind)
+        if alert is None:
+            self._repository.add_active(intersection_id, kind, since)
+        elif not alert.ongoing:
+            alert.ongoing = True
+            self._repository.update(alert)
+
+    def _start(self, intersection_id: int, kind: AlertKind, at: datetime) -> None:
+        """Open an alert, or reuse the one still waiting for acknowledgement."""
+        alert = self._repository.latest_for(intersection_id, kind)
+        if alert is None or alert.status is AlertStatus.ACKNOWLEDGED:
+            self._repository.add_active(intersection_id, kind, at)
+        else:
+            alert.ongoing = True
+            self._repository.update(alert)
+
+    def _end(self, intersection_id: int, kind: AlertKind) -> None:
+        alert = self._repository.latest_for(intersection_id, kind)
         if alert is not None:
-            alert.traffic_high = False
+            alert.ongoing = False
             self._repository.update(alert)

@@ -1,5 +1,5 @@
 from collections.abc import Callable, Iterator
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -15,8 +15,10 @@ from smart_junctions.intersections.application.service import (
 from smart_junctions.intersections.domain.intersection import IntersectionOfflineError
 from smart_junctions.shared.api import PathId
 
-NOT_FOUND = {404: {"description": "Intersection not found"}}
-OFFLINE = {409: {"description": "Intersection is offline"}}
+Responses = dict[int | str, dict[str, Any]]
+
+NOT_FOUND: Responses = {404: {"description": "Intersection not found"}}
+OFFLINE: Responses = {409: {"description": "Intersection is offline"}}
 
 
 def create_router(
@@ -34,9 +36,7 @@ def create_router(
         response_model=IntersectionResponse,
         responses=NOT_FOUND,
     )
-    def update_status(
-        intersection_id: PathId, body: StatusUpdate, service: Service
-    ):
+    def update_status(intersection_id: PathId, body: StatusUpdate, service: Service):
         try:
             return service.change_status(intersection_id, body.status)
         except IntersectionNotFoundError as error:
@@ -47,9 +47,7 @@ def create_router(
         response_model=IntersectionResponse,
         responses=NOT_FOUND | OFFLINE,
     )
-    def update_traffic(
-        intersection_id: PathId, body: TrafficUpdate, service: Service
-    ):
+    def update_traffic(intersection_id: PathId, body: TrafficUpdate, service: Service):
         try:
             return service.report_traffic(intersection_id, body.traffic_level)
         except IntersectionNotFoundError as error:

@@ -16,3 +16,19 @@ class TrafficLeftHigh:
 
     intersection_id: int
     occurred_at: datetime
+
+
+@dataclass(frozen=True)
+class IntersectionWentOffline:
+    """An intersection's status moved from ONLINE to OFFLINE."""
+
+    intersection_id: int
+    occurred_at: datetime
+
+
+@dataclass(frozen=True)
+class IntersectionCameOnline:
+    """An intersection's status moved from OFFLINE to ONLINE."""
+
+    intersection_id: int
+    occurred_at: datetime

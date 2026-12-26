@@ -7,6 +7,7 @@ from contextlib import closing, contextmanager
 import pytest
 
 from smart_junctions.alerts.adapters.sqlite import SqliteAlertRepository
+from smart_junctions.alerts.domain.alert import AlertKind
 from smart_junctions.bootstrap import Container
 from smart_junctions.intersections.domain.intersection import (
     IntersectionOfflineError,
@@ -16,6 +17,7 @@ from smart_junctions.shared.database import connect
 
 LOW, MED, HIGH = TrafficLevel.LOW, TrafficLevel.MED, TrafficLevel.HIGH
 OFFLINE_ID = 5
+COUNT_HIGH_ALERTS = "SELECT count(*) FROM alerts WHERE kind = 'HIGH_TRAFFIC'"
 
 
 @pytest.fixture
@@ -30,9 +32,10 @@ def report(container, level, intersection_id=1):
         return service.report_traffic(intersection_id, level)
 
 
-def active_alerts(db_path):
+def active_alerts(db_path, kind=AlertKind.HIGH_TRAFFIC):
     with closing(connect(db_path)) as connection:
-        return SqliteAlertRepository(connection).list_active()
+        alerts = SqliteAlertRepository(connection).list_active()
+    return [alert for alert in alerts if alert.kind is kind]
 
 
 def execute(db_path, sql):
@@ -79,12 +82,12 @@ def test_after_acknowledgement_only_a_new_rise_creates_an_alert(container, db_pa
     )
 
     report(container, HIGH)
-    assert execute(db_path, "SELECT count(*) FROM alerts")[0][0] == 1
+    assert execute(db_path, COUNT_HIGH_ALERTS)[0][0] == 1
 
     report(container, MED)
     report(container, HIGH)
     assert len(active_alerts(db_path)) == 1
-    assert execute(db_path, "SELECT count(*) FROM alerts")[0][0] == 2
+    assert execute(db_path, COUNT_HIGH_ALERTS)[0][0] == 2
 
 
 def test_each_intersection_gets_its_own_alert(container, db_path):
@@ -127,20 +130,3 @@ def test_database_from_before_alerts_existed_is_upgraded(container, db_path):
 
     assert intersection.traffic_level is HIGH
     assert len(active_alerts(db_path)) == 1
-
-
-def test_upgrade_marks_only_the_latest_alert_of_high_intersections(container, db_path):
-    acknowledge = "UPDATE alerts SET status = 'ACKNOWLEDGED', acknowledged_at = created_at"
-    for level in (HIGH, LOW):
-        report(container, level)
-        execute(db_path, acknowledge)
-    report(container, HIGH)
-    report(container, HIGH, intersection_id=2)
-    report(container, LOW, intersection_id=2)
-    execute(db_path, acknowledge)
-    execute(db_path, "ALTER TABLE alerts DROP COLUMN traffic_high")
-
-    container.initialize_database()
-    container.initialize_database()
-
-    assert [alert.id for alert in active_alerts(db_path)] == [2]

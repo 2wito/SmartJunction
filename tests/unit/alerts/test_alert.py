@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from smart_junctions.alerts.domain.alert import Alert, AlertStatus
+from smart_junctions.alerts.domain.alert import Alert, AlertKind, AlertStatus
 
 CREATED = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 FIRST = CREATED + timedelta(minutes=1)
@@ -11,10 +11,11 @@ def make_alert() -> Alert:
     return Alert(
         id=1,
         intersection_id=1,
+        kind=AlertKind.HIGH_TRAFFIC,
         status=AlertStatus.ACTIVE,
         created_at=CREATED,
         acknowledged_at=None,
-        traffic_high=True,
+        ongoing=True,
     )
 
 

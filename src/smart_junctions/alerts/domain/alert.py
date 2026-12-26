@@ -8,14 +8,20 @@ class AlertStatus(StrEnum):
     ACKNOWLEDGED = "ACKNOWLEDGED"
 
 
+class AlertKind(StrEnum):
+    HIGH_TRAFFIC = "HIGH_TRAFFIC"
+    OFFLINE = "OFFLINE"
+
+
 @dataclass
 class Alert:
     id: int
     intersection_id: int
+    kind: AlertKind
     status: AlertStatus
     created_at: datetime
     acknowledged_at: datetime | None
-    traffic_high: bool  # Whether the traffic that opened the alert is still HIGH.
+    ongoing: bool  # Whether the problem that opened the alert still exists.
 
     def acknowledge(self, at: datetime) -> None:
         """Mark as acknowledged. Repeating it keeps the first time."""

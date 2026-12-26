@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from smart_junctions.alerts.domain.alert import AlertStatus
+from smart_junctions.alerts.domain.alert import AlertKind, AlertStatus
 
 
 class AlertResponse(BaseModel):
@@ -10,6 +10,8 @@ class AlertResponse(BaseModel):
 
     id: int
     intersection_id: int
+    kind: AlertKind
     status: AlertStatus
     created_at: datetime
     acknowledged_at: datetime | None
+    ongoing: bool

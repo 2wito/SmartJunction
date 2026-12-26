@@ -7,7 +7,11 @@ from smart_junctions.simulator.traffic import LEVELS, next_level
 
 @pytest.mark.parametrize(
     ("level", "reachable"),
-    [("LOW", {"LOW", "MED"}), ("MED", {"LOW", "MED", "HIGH"}), ("HIGH", {"MED", "HIGH"})],
+    [
+        ("LOW", {"LOW", "MED"}),
+        ("MED", {"LOW", "MED", "HIGH"}),
+        ("HIGH", {"MED", "HIGH"}),
+    ],
 )
 def test_level_moves_at_most_one_step(level, reachable):
     random = Random(1)

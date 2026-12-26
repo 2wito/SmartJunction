@@ -14,13 +14,20 @@ def report(client, level: str, intersection_id: int = 1) -> None:
     assert response.status_code == 200
 
 
-def active(client) -> list[dict]:
+def set_status(client, status: str, intersection_id: int = 1) -> None:
+    response = client.patch(
+        f"/intersections/{intersection_id}/status", json={"status": status}
+    )
+    assert response.status_code == 200
+
+
+def active(client, kind: str = "HIGH_TRAFFIC") -> list[dict]:
     response = client.get("/alerts/active")
     assert response.status_code == 200
-    return response.json()
+    return [alert for alert in response.json() if alert["kind"] == kind]
 
 
-def test_no_active_alerts_at_first(client):
+def test_no_traffic_alerts_at_first(client):
     assert active(client) == []
 
 
@@ -31,9 +38,11 @@ def test_high_traffic_appears_in_active_alerts(client):
     assert set(alert) == {
         "id",
         "intersection_id",
+        "kind",
         "status",
         "created_at",
         "acknowledged_at",
+        "ongoing",
     }
     assert alert["intersection_id"] == 1
     assert alert["status"] == "ACTIVE"
@@ -164,3 +173,58 @@ def test_acknowledgement_survives_an_application_restart(db_path):
 
     with TestClient(create_app(db_path)) as client:
         assert [alert["status"] for alert in active(client)] == ["ACKNOWLEDGED"]
+
+
+def test_demo_intersection_that_starts_offline_has_an_alert(client):
+    [alert] = active(client, "OFFLINE")
+
+    assert alert["intersection_id"] == 5
+    assert alert["ongoing"] is True
+
+
+def test_disconnecting_creates_one_alert(client):
+    set_status(client, "OFFLINE")
+    set_status(client, "OFFLINE")
+
+    assert [item["intersection_id"] for item in active(client, "OFFLINE")] == [1, 5]
+
+
+def test_offline_alert_leaves_only_when_acknowledged_and_back_online(client):
+    [alert] = active(client, "OFFLINE")
+    client.post(f"/alerts/{alert['id']}/acknowledge")
+    [still_listed] = active(client, "OFFLINE")
+    assert still_listed["status"] == "ACKNOWLEDGED"
+
+    set_status(client, "ONLINE", intersection_id=5)
+
+    assert active(client, "OFFLINE") == []
+
+
+def test_unacknowledged_offline_alert_waits_after_reconnecting(client):
+    set_status(client, "ONLINE", intersection_id=5)
+
+    [alert] = active(client, "OFFLINE")
+    assert (alert["status"], alert["ongoing"]) == ("ACTIVE", False)
+
+    client.post(f"/alerts/{alert['id']}/acknowledge")
+    assert active(client, "OFFLINE") == []
+
+
+def test_high_intersection_that_disconnects_has_both_alerts(client):
+    report(client, "HIGH")
+    set_status(client, "OFFLINE")
+
+    kinds = {a["kind"] for a in client.get("/alerts/active").json()}
+    assert kinds == {"HIGH_TRAFFIC", "OFFLINE"}
+    [traffic] = active(client)
+    client.post(f"/alerts/{traffic['id']}/acknowledge")
+    assert active(client, "OFFLINE")[0]["status"] == "ACTIVE"
+
+
+def test_restart_does_not_reopen_an_acknowledged_offline_alert(db_path):
+    with TestClient(create_app(db_path)) as client:
+        client.post(f"/alerts/{active(client, 'OFFLINE')[0]['id']}/acknowledge")
+        before = client.get("/alerts/active").json()
+
+    with TestClient(create_app(db_path)) as client:
+        assert client.get("/alerts/active").json() == before

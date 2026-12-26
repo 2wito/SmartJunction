@@ -5,11 +5,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 
+BUSY_TIMEOUT_SECONDS = 5
+
+
 def connect(path: str | Path) -> sqlite3.Connection:
-    """Open a connection that waits up to 5 seconds for a locked database."""
+    """Open a connection that waits a few seconds for a locked database."""
     # FastAPI may run one request's steps on different threads, one at a time.
     connection = sqlite3.connect(
-        path, timeout=5, autocommit=True, check_same_thread=False
+        path,
+        timeout=BUSY_TIMEOUT_SECONDS,
+        autocommit=True,
+        check_same_thread=False,
     )
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
@@ -21,6 +27,13 @@ def to_utc_text(value: datetime) -> str:
     if value.utcoffset() is None:
         raise ValueError("time must include a timezone")
     return value.astimezone(UTC).isoformat()
+
+
+def is_busy(error: sqlite3.Error) -> bool:
+    """Tell whether the operation failed only because the database was locked."""
+    code = getattr(error, "sqlite_errorcode", None)
+    # The low byte is the primary code; extended codes add detail above it.
+    return code is not None and code & 0xFF == sqlite3.SQLITE_BUSY
 
 
 @contextmanager

@@ -19,7 +19,9 @@ def test_reports_online_intersections_and_skips_offline_ones(api):
 
     after = by_id(api)
     assert after[5] == before[5]
-    assert all(after[id]["updated_at"] > before[id]["updated_at"] for id in (1, 2, 3, 4))
+    assert all(
+        after[id]["updated_at"] > before[id]["updated_at"] for id in (1, 2, 3, 4)
+    )
 
 
 def test_returned_changes_match_the_server(api):
@@ -40,7 +42,8 @@ def test_running_for_a_while_creates_alerts(api):
     for _ in range(30):
         report_once(api, random)
 
-    assert api.request("GET", "/alerts/active")
+    alerts = api.request("GET", "/alerts/active")
+    assert any(alert["kind"] == "HIGH_TRAFFIC" for alert in alerts)
 
 
 def test_intersection_that_goes_offline_mid_round_is_skipped(api):
@@ -48,7 +51,9 @@ def test_intersection_that_goes_offline_mid_round_is_skipped(api):
         def request(self, method, path, body=None):
             result = super().request(method, path, body)
             if method == "GET":
-                super().request("PATCH", "/intersections/1/status", {"status": "OFFLINE"})
+                super().request(
+                    "PATCH", "/intersections/1/status", {"status": "OFFLINE"}
+                )
             return result
 
     report_once(DisconnectsAfterListing(api.base_url), Random(1))

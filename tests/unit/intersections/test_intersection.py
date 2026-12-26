@@ -8,7 +8,12 @@ from smart_junctions.intersections.domain.intersection import (
     IntersectionStatus,
     TrafficLevel,
 )
-from smart_junctions.shared.events import TrafficBecameHigh, TrafficLeftHigh
+from smart_junctions.shared.events import (
+    IntersectionCameOnline,
+    IntersectionWentOffline,
+    TrafficBecameHigh,
+    TrafficLeftHigh,
+)
 
 CREATED = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 LATER = CREATED + timedelta(minutes=5)
@@ -66,9 +71,9 @@ def test_returning_to_high_after_a_drop_returns_event_again():
     intersection = make_intersection(traffic_level=TrafficLevel.HIGH)
     intersection.report_traffic(TrafficLevel.MED, at=CREATED)
 
-    assert intersection.report_traffic(TrafficLevel.HIGH, at=LATER) == TrafficBecameHigh(
-        intersection_id=1, occurred_at=LATER
-    )
+    assert intersection.report_traffic(
+        TrafficLevel.HIGH, at=LATER
+    ) == TrafficBecameHigh(intersection_id=1, occurred_at=LATER)
 
 
 def test_offline_intersection_rejects_traffic_and_stays_unchanged():
@@ -86,8 +91,9 @@ def test_offline_intersection_rejects_traffic_and_stays_unchanged():
 def test_going_offline_keeps_last_known_traffic():
     intersection = make_intersection(traffic_level=TrafficLevel.HIGH)
 
-    intersection.change_status(IntersectionStatus.OFFLINE, at=LATER)
+    event = intersection.change_status(IntersectionStatus.OFFLINE, at=LATER)
 
+    assert event == IntersectionWentOffline(intersection_id=1, occurred_at=LATER)
     assert intersection.status is IntersectionStatus.OFFLINE
     assert intersection.traffic_level is TrafficLevel.HIGH
     assert intersection.updated_at == LATER
@@ -95,8 +101,16 @@ def test_going_offline_keeps_last_known_traffic():
 
 def test_intersection_accepts_traffic_after_coming_back_online():
     intersection = make_intersection(status=IntersectionStatus.OFFLINE)
-    intersection.change_status(IntersectionStatus.ONLINE, at=LATER)
+    event = intersection.change_status(IntersectionStatus.ONLINE, at=LATER)
+    assert event == IntersectionCameOnline(intersection_id=1, occurred_at=LATER)
 
     intersection.report_traffic(TrafficLevel.MED, at=LATER)
 
     assert intersection.traffic_level is TrafficLevel.MED
+
+
+@pytest.mark.parametrize("status", list(IntersectionStatus))
+def test_unchanged_status_returns_no_event(status):
+    intersection = make_intersection(status=status)
+
+    assert intersection.change_status(status, at=LATER) is None
